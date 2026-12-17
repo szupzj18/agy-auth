@@ -29,7 +29,10 @@ const (
 	maxResponseBytes   = 1 << 20
 )
 
+const LocationCode = "unsupported_location"
+
 var (
+	ErrLocation        = errors.New("Antigravity unavailable in account location")
 	ErrMissingAuth     = errors.New("missing credential")
 	ErrAuth            = errors.New("authentication failed")
 	ErrForbidden       = errors.New("quota access forbidden")
@@ -319,6 +322,11 @@ func (c *Client) loadCodeAssist(ctx context.Context, accessToken string, token *
 	if status < http.StatusOK || status > 299 {
 		return project, codeAssistResponse{}, statusError(status)
 	}
+	for _, tier := range assist.IneligibleTiers {
+		if tier.ReasonCode == "UNSUPPORTED_LOCATION" {
+			return project, assist, ErrLocation
+		}
+	}
 	return project, assist, nil
 }
 
@@ -356,12 +364,36 @@ func (c *Client) post(ctx context.Context, method string, body any, accessToken 
 		return response.StatusCode, ErrNetwork
 	}
 	if response.StatusCode < http.StatusOK || response.StatusCode > 299 {
+		if response.StatusCode == http.StatusForbidden && locationDenied(bodyBytes) {
+			return response.StatusCode, ErrLocation
+		}
 		return response.StatusCode, nil
 	}
 	if err := json.Unmarshal(bodyBytes, out); err != nil {
 		return response.StatusCode, ErrInvalidResponse
 	}
 	return response.StatusCode, nil
+}
+
+// Only match explicit region denials. Generic 403s can also indicate IAM failures.
+func locationDenied(body []byte) bool {
+	var denied struct {
+		Error struct {
+			Details []struct{ Reason string }
+			Message string
+		}
+	}
+	if json.Unmarshal(body, &denied) != nil {
+		return false
+	}
+	for _, detail := range denied.Error.Details {
+		if detail.Reason == "UNSUPPORTED_LOCATION" {
+			return true
+		}
+	}
+	message := denied.Error.Message
+	return strings.Contains(message, "Your location is not eligible for this service") ||
+		strings.Contains(message, "not currently available in your location")
 }
 
 func (c *Client) refresh(ctx context.Context, token *agy.TokenFile) (string, time.Time, error) {
@@ -443,6 +475,8 @@ func ShortError(err error) string {
 		return "missing_auth"
 	case errors.Is(err, ErrAuth):
 		return "auth"
+	case errors.Is(err, ErrLocation):
+		return LocationCode
 	case errors.Is(err, ErrForbidden):
 		return "forbidden"
 	case errors.Is(err, ErrUnsupported):
@@ -626,6 +660,9 @@ type codeAssistMetadata struct {
 }
 
 type codeAssistResponse struct {
+	IneligibleTiers []struct {
+		ReasonCode string `json:"reasonCode"`
+	} `json:"ineligibleTiers"`
 	CurrentTier             *tier  `json:"currentTier"`
 	PaidTier                *tier  `json:"paidTier"`
 	CloudAICompanionProject string `json:"cloudaicompanionProject"`

@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- Show longer plan names and explicit location denials. Automatic rotation and live switching skip accounts blocked by location.
+
 ## [0.5.3] - 2026-11-23
 
 ### Added

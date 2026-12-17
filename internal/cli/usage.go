@@ -111,6 +111,11 @@ func (a *App) enrichRows(rows []accountRow, fetch usageFetcher) map[string]int {
 				if result.err != nil {
 					code := usage.ShortError(result.err)
 					rows[job.index].UsageError = code
+					if code == usage.LocationCode {
+						rows[job.index].Usage = nil
+						rows[job.index].groups = nil
+						rows[job.index].detail = nil
+					}
 					mu.Lock()
 					failures[code]++
 					mu.Unlock()
